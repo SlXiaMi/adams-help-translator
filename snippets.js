@@ -58,6 +58,12 @@ const HINT = `
 
     // === READER MODE: ?__reader=1 in URL ===
     if(location.search.indexOf('__reader=1')!==-1){
+        // 阻止 Edge/Google 自动弹出翻译栏，用户自行用插件翻译
+        var _noTransMeta=document.createElement('meta');
+        _noTransMeta.name='google';
+        _noTransMeta.content='notranslate';
+        document.head.appendChild(_noTransMeta);
+
         document.body.style.visibility='visible';
         // Hide everything, extract content
         var contentEl=document.getElementById('page_content')||
@@ -72,13 +78,13 @@ const HINT = `
 
         // Minimalist header
         var title=contentEl?((contentEl.querySelector('h1,h2,h3')||{}).textContent||''):'';
-        var headerHtml='<header style="height:44px;display:flex;align-items:center;justify-content:center;'
+        var headerHtml='<header translate="no" class="notranslate" style="height:44px;display:flex;align-items:center;justify-content:center;'
             +'background:#fafafa;border-bottom:1px solid #eee;flex-shrink:0">'
             +'<span style="font-size:13px;font-weight:500;color:#444;font-family:system-ui,-apple-system,sans-serif;letter-spacing:0.02em">'+title+'</span>'
             +'</header>';
 
         // Minimalist footer
-        var footerHtml='<footer style="height:32px;display:flex;align-items:center;justify-content:center;gap:16px;'
+        var footerHtml='<footer translate="no" class="notranslate" style="height:32px;display:flex;align-items:center;justify-content:center;gap:16px;'
             +'background:#fafafa;border-top:1px solid #eee;flex-shrink:0;font-size:11px;'
             +'font-family:system-ui,-apple-system,sans-serif;color:#999">'
             +'<span style="display:flex;align-items:center;gap:4px"><span style="width:6px;height:6px;border-radius:50%;background:#b0b0b0;display:inline-block"></span> English</span>'
@@ -95,8 +101,8 @@ const HINT = `
             +'<div style="display:flex;flex-direction:column;height:100vh;background:#fff;margin:0">'
             +headerHtml
             +'<div id="_tr_dual" style="flex:1;display:flex;overflow:hidden">'
-            +'<div id="_tr_left" translate="no" style="'+colStyle+';border-right:1px solid #eee;background:#fdfdfd">'
-            +'<div id="_tr_left_inner">'+content+'</div></div>'
+            +'<div id="_tr_left" translate="no" class="notranslate" style="'+colStyle+';border-right:1px solid #eee;background:#fdfdfd">'
+            +'<div id="_tr_left_inner" translate="no" class="notranslate">'+content+'</div></div>'
             +'<div id="_tr_right" style="'+colStyle+';background:#fff">'
             +'<div id="_tr_right_inner">'+content+'</div></div>'
             +'</div>'
@@ -115,6 +121,29 @@ const HINT = `
         };
         indexAll(leftInner);
         indexAll(rightInner);
+
+        // === 给左栏所有子元素标记不可翻译（兼容有道/Google/Edge 等翻译插件） ===
+        (function markNoTranslate(el){
+            if(el.nodeType===1){el.setAttribute('translate','no');el.classList.add('notranslate');}
+            for(var c=el.firstChild;c;c=c.nextSibling){markNoTranslate(c);}
+        })(leftInner);
+
+        // === 保留原始页面的 hash 锚点定位 ===
+        if(location.hash){
+            var hashId=location.hash.replace(/^#/,'');
+            var hashTarget=document.getElementById(hashId);
+            if(hashTarget){
+                setTimeout(function(){
+                    var tr=hashTarget.getBoundingClientRect();
+                    var lr=left.getBoundingClientRect();
+                    left.scrollTop=tr.top-lr.top+left.scrollTop-100;
+                    // 同步右栏
+                    var lm=left.scrollHeight-left.clientHeight;
+                    var rm=right.scrollHeight-right.clientHeight;
+                    if(lm>0)right.scrollTop=(left.scrollTop/lm)*(rm>0?rm:0);
+                },100);
+            }
+        }
 
         // === 滚动同步（百分比映射，长文本对齐一致）===
         var syncing=false;
@@ -269,7 +298,7 @@ const HINT = `
     dualBtn.textContent='对照翻译';
     dualBtn.onmouseover=function(){dualBtn.style.background='#0e5fa5';dualBtn.style.boxShadow='0 4px 14px rgba(16,110,190,0.4)'};
     dualBtn.onmouseout=function(){dualBtn.style.background='#106ebe';dualBtn.style.boxShadow='0 2px 8px rgba(16,110,190,0.3)'};
-    dualBtn.onclick=function(){topWin.open(location.pathname+'?__reader=1','_blank')};
+    dualBtn.onclick=function(){topWin.open(location.pathname+'?__reader=1'+location.hash,'_blank')};
     topDoc.body.appendChild(dualBtn);
 
     // Reading Mode — secondary, muted blue-gray
