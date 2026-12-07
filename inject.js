@@ -2,10 +2,10 @@
 
 const fs = require('fs');
 const path = require('path');
-const { SNIPPET } = require('./snippets');
+const { SNIPPET, READER_LOADER } = require('./snippets');
+const { START, END, MARKER, stripInjected, bodyEnd, readHtml, helpPages } = require('./help-html');
 
 const HELP_DIR = path.resolve(__dirname, '..');
-const MARKER = 'data-translate-injected';
 
 // What gets injected into every page:
 //   1. the redirect snippet, kept inline because it has to run on file:// pages
@@ -15,57 +15,21 @@ const MARKER = 'data-translate-injected';
 //      service is enough - no re-injection of all pages.
 // The payload sits between <!--aht:start--> and <!--aht:end--> so that any
 // future version can be removed byte-for-byte.
-const START = '<!--aht:start-->';
-const END = '<!--aht:end-->';
-const LOADER = '<script src="/__aht/reader.js" data-translate-injected="true" defer></script>';
-const PAYLOAD = START + '\n' + SNIPPET + '\n' + LOADER + '\n' + END + '\n';
-
-// A delimited region from any version of the payload.
-const REGION_RE = /<!--aht:start-->[\s\S]*?<!--aht:end-->[ \t]*\r?\n?/g;
-
-// Fallback for pages injected before the delimiters existed: strip each block.
-const BLOCK_RE = /[\t ]*<script data-translate-injected[^>]*>[\s\S]*?<\/script>\r?\n?/g;
+const PAYLOAD = START + '\n' + SNIPPET + '\n' + READER_LOADER + '\n' + END + '\n';
 
 let total = 0, injected = 0, updated = 0, current = 0, warned = 0;
-
-const walk = (dir) => {
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-            if (entry.name === 'translation') continue;
-            walk(full);
-        } else if (entry.isFile()) {
-            const ext = path.extname(entry.name).toLowerCase();
-            if (ext !== '.htm' && ext !== '.html') continue;
-            total++;
-            processFile(full);
-        }
-    }
-};
 
 const rel = (p) => path.relative(HELP_DIR, p);
 
 const processFile = (filePath) => {
-    const content = fs.readFileSync(filePath, 'utf-8');
+    const content = readHtml(filePath);
     const hadMarker = content.includes(MARKER);
 
     // Strip a previous injection first: the delimited region if present (exact
     // for any version), otherwise per-block regex for pages injected before the
     // delimiters were introduced.
-    let base = content;
-    if (content.includes(START)) {
-        base = content.replace(REGION_RE, '');
-    } else if (hadMarker) {
-        base = content.replace(BLOCK_RE, '');
-        if (base === content) {
-            console.log('  WARN: marker present but not removable, left untouched:', rel(filePath));
-            warned++;
-            return;
-        }
-    }
-
-    const idx = base.lastIndexOf('</body>');
+    const base = stripInjected(content);
+    const idx = bodyEnd(base);
     if (idx === -1) {
         console.log('  WARN: no </body> in', rel(filePath));
         warned++;
@@ -91,7 +55,23 @@ const processFile = (filePath) => {
 };
 
 console.log('Scanning help directory...');
-walk(HELP_DIR);
+const pages = helpPages(HELP_DIR, __dirname);
+total = pages.length;
+// Validate every page before changing any of them.
+for (const file of pages) {
+    try {
+        const html = stripInjected(readHtml(file));
+        if (bodyEnd(html) === -1) throw new Error('No closing body tag');
+    } catch (error) {
+        console.error('  ERROR:', rel(file), '-', error.message);
+        warned++;
+    }
+}
+if (warned) {
+    console.error('Preflight failed. No help files were changed.');
+    process.exit(1);
+}
+for (const file of pages) processFile(file);
 console.log('');
 console.log('Total scanned:', total);
 console.log('Injected (new pages):', injected);
